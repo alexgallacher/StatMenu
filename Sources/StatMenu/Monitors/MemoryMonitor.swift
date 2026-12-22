@@ -14,7 +14,7 @@ final class MemoryMonitor {
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
         let kr = withUnsafeMutablePointer(to: &stats) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+                host_statistics64(machHost, HOST_VM_INFO64, $0, &count)
             }
         }
         if kr == KERN_SUCCESS {

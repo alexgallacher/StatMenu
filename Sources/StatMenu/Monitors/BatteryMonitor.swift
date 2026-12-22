@@ -4,15 +4,11 @@ import IOKit.ps
 
 final class BatteryMonitor {
     private var cached = BatteryStats()
-    private var countdown = 0
+    private var cadence = Cadence()
 
-    /// `detailed` (a dropdown is open) refreshes every call; otherwise every fifth call to save energy.
+    /// `detailed` (a dropdown is open) refreshes every call; otherwise every 30 s to save energy.
     func sample(detailed: Bool = false) -> BatteryStats {
-        guard detailed || countdown <= 0 else {
-            countdown -= 1
-            return cached
-        }
-        countdown = 4
+        guard cadence.isDue(every: detailed ? 0 : 30) else { return cached }
         var stats = BatteryStats()
 
         if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),

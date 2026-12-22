@@ -262,15 +262,15 @@ private struct AboutPage: View {
             }
             UpdatesCard(updater: AppActions.shared.updater)
             SettingsCard(title: "This Mac") {
-                SettingRow(title: "StatMenu version") { AnimatedValue(text: appVersion) }
+                SettingRow(title: "StatMenu version") { ValueText(text: appVersion) }
                 CardDivider()
-                SettingRow(title: "macOS") { AnimatedValue(text: ProcessInfo.processInfo.operatingSystemVersionString) }
+                SettingRow(title: "macOS") { ValueText(text: ProcessInfo.processInfo.operatingSystemVersionString) }
                 CardDivider()
-                SettingRow(title: "Chip") { AnimatedValue(text: store.chipName) }
+                SettingRow(title: "Chip") { ValueText(text: store.chipName) }
                 CardDivider()
-                SettingRow(title: "Memory") { AnimatedValue(text: Fmt.bytes(store.memory.total)) }
+                SettingRow(title: "Memory") { ValueText(text: Fmt.bytes(store.memory.total)) }
                 CardDivider()
-                SettingRow(title: "Uptime") { AnimatedValue(text: Fmt.uptime(since: store.bootDate)) }
+                SettingRow(title: "Uptime") { ValueText(text: Fmt.uptime(since: store.bootDate)) }
             }
             if let repository = Bundle.main.object(forInfoDictionaryKey: "StatMenuRepository") as? String,
                let url = URL(string: "https://github.com/\(repository)") {

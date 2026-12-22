@@ -76,6 +76,9 @@ struct Rollup: Codable {
         counts[slot] += 1
     }
 
+    /// Start of the newest bucket, or nil when empty.
+    var newest: TimeInterval? { latest < 0 ? nil : Double(latest) * bucketSeconds }
+
     /// Averages the buckets into `count` equal columns covering the `span` seconds ending at `now`.
     /// Columns with no data are `nil`.
     func columns(span: Double, count: Int, now: TimeInterval) -> [Double?] {
@@ -193,7 +196,9 @@ final class LongTermStore {
     func load() {
         guard let data = try? Data(contentsOf: Self.fileURL),
               let decoded = try? PropertyListDecoder().decode([String: LongHistory].self, from: data) else { return }
-        histories = decoded
+        // Forget values not seen within the longest range (e.g. disk images since ejected); each takes ~15 KB.
+        let cutoff = Date().timeIntervalSince1970 - HistoryRange.week.seconds!
+        histories = decoded.filter { ($0.value.tenMinutes.newest ?? 0) >= cutoff }
     }
 
     /// Writes a snapshot on a background queue (the dictionary is copied, so the main thread keeps going).

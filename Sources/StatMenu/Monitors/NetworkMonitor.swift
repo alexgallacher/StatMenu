@@ -5,24 +5,29 @@ import SystemConfiguration
 final class NetworkMonitor {
     private var previous: [String: (UInt64, UInt64)] = [:]
     private var lastTime: TimeInterval = 0
-    private var infoCountdown = 0
+    private var infoCadence = Cadence()
+    private var interfacesCadence = Cadence()
+    private var dynamicStore: SCDynamicStore?
     private var primary: String?
     private var displayName: String?
     private var localIP: String?
     private var available: [NetworkInterface] = []
     /// Interface chosen in the Network tab; nil follows the system's primary interface.
-    var selected: String? { didSet { if selected != oldValue { infoCountdown = 0 } } }
+    var selected: String? { didSet { if selected != oldValue { infoCadence.reset() } } }
 
-    /// `detailed` (a dropdown is open) re-reads interface details every call instead of every 10th.
+    /// `detailed` (the Network tab is open) re-reads the primary interface and address every call instead of
+    /// every 20 s. Listing the hardware interfaces is slow, so that only happens every 10 s with the tab open,
+    /// or when the primary interface changes.
     func sample(detailed: Bool = false) -> NetworkStats {
-        if detailed || infoCountdown <= 0 {
-            available = Self.interfaces()
-            primary = selected ?? Self.primaryInterface()
-            displayName = primary.flatMap { bsd in available.first { $0.id == bsd }?.name } ?? primary.flatMap(Self.displayName(for:))
+        if infoCadence.isDue(every: detailed ? 0 : 20) {
+            let current = selected ?? primaryInterface()
+            if available.isEmpty || current != primary || (detailed && interfacesCadence.isDue(every: 10)) {
+                available = Self.interfaces()
+            }
+            primary = current
+            displayName = primary.flatMap { bsd in available.first { $0.id == bsd }?.name }
             localIP = primary.flatMap(Self.ipv4Address(for:))
-            infoCountdown = 10
         }
-        infoCountdown -= 1
 
         // Ask the kernel for just the measured interface when there is one; listing every interface
         // (tunnels, AWDL, bridges…) each tick is most of the cost.
@@ -92,10 +97,14 @@ final class NetworkMonitor {
         return result
     }
 
-    private static func primaryInterface() -> String? {
-        guard let store = SCDynamicStoreCreate(nil, "StatMenu" as CFString, nil, nil),
+    private func primaryInterface() -> String? {
+        if dynamicStore == nil { dynamicStore = SCDynamicStoreCreate(nil, "StatMenu" as CFString, nil, nil) }
+        guard let store = dynamicStore,
               let value = SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString) as? [String: Any]
-        else { return nil }
+        else {
+            dynamicStore = nil   // offline, or the session went stale: start a new one next time
+            return nil
+        }
         return value["PrimaryInterface"] as? String
     }
 
@@ -107,14 +116,6 @@ final class NetworkMonitor {
             let name = SCNetworkInterfaceGetLocalizedDisplayName(iface) as String? ?? bsd
             return NetworkInterface(id: bsd, name: name)
         }
-    }
-
-    private static func displayName(for bsdName: String) -> String? {
-        guard let interfaces = SCNetworkInterfaceCopyAll() as? [SCNetworkInterface] else { return nil }
-        for interface in interfaces where SCNetworkInterfaceGetBSDName(interface) as String? == bsdName {
-            return SCNetworkInterfaceGetLocalizedDisplayName(interface) as String?
-        }
-        return nil
     }
 
     private static func ipv4Address(for name: String) -> String? {

@@ -6,6 +6,8 @@ struct DropdownView: View {
     let content: ItemContent
     let store: SystemStore
     let settings: AppSettings
+    /// Told which module is showing, when the dropdown appears and whenever the tab changes.
+    var onSelect: ((Module) -> Void)?
 
     private var modules: [Module] {
         switch content {
@@ -48,6 +50,7 @@ struct DropdownView: View {
         }
         .frame(width: 340)
         .background(Theme.canvas)
+        .onChange(of: selected, initial: true) { _, module in onSelect?(module) }
         .environment(store)
         .environment(settings)
     }

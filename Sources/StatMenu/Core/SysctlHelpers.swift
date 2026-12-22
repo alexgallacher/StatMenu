@@ -2,6 +2,9 @@ import Darwin
 import Foundation
 import IOKit
 
+/// The host port, fetched once: every `mach_host_self()` call adds a port reference that is never released.
+let machHost = mach_host_self()
+
 func sysctlInt(_ name: String) -> Int? {
     var value: Int64 = 0
     var size = MemoryLayout<Int64>.size

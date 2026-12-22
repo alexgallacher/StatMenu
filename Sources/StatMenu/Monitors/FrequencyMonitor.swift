@@ -3,6 +3,10 @@ import Foundation
 
 /// CPU cluster and GPU clock speeds from IOReport performance-state residency (Apple Silicon only).
 final class FrequencyMonitor {
+    typealias Reading = (clusters: [ClockReading], gpu: ClockReading?, cpuPower: Double?, gpuPower: Double?,
+                         channelPower: [String: Double])
+    private var cached: Reading = ([], nil, nil, nil, [:])
+    private var cadence = Cadence()
     private var buffer = [freq_reading](repeating: freq_reading(), count: 16)
     private var lastTime = ProcessInfo.processInfo.systemUptime
     /// Recent (seconds, cpu joules, gpu joules) samples. The energy counters only advance every couple of
@@ -13,8 +17,10 @@ final class FrequencyMonitor {
     /// Per-channel energy for the same rolling window.
     private var channelWindow: [[String: Double]] = []
 
-    func sample() -> (clusters: [ClockReading], gpu: ClockReading?, cpuPower: Double?, gpuPower: Double?,
-                      channelPower: [String: Double]) {
+    /// None of this is in the menu bar, so it's read every 10 s unless `detailed`. The counters are cumulative:
+    /// a longer gap gives an average over that gap, so the history stays accurate.
+    func sample(detailed: Bool = false) -> Reading {
+        guard cadence.isDue(every: detailed ? 0 : 10) else { return cached }
         var cpuJ = -1.0, gpuJ = -1.0
         let count = Int(freq_sample(&buffer, Int32(buffer.count), &cpuJ, &gpuJ))
         let now = ProcessInfo.processInfo.systemUptime
@@ -60,6 +66,7 @@ final class FrequencyMonitor {
             let reading = ClockReading(name: name, mhz: r.mhz, maxMHz: r.max_mhz, active: r.active)
             if r.kind == 2 { gpu = reading } else { clusters.append(reading) }
         }
-        return (clusters, gpu, cpuPower, gpuPower, channelPower)
+        cached = (clusters, gpu, cpuPower, gpuPower, channelPower)
+        return cached
     }
 }

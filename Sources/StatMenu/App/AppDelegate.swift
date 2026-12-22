@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let settings = AppSettings()
     private let store = SystemStore()
     private let sampler = Sampler()
@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private var appliedInterval: Double = 0
     private var saveTimer: Timer?
+    private var displayAsleep = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppActions.shared.openSettingsHandler = { [weak self] in self?.showSettings() }
@@ -17,19 +18,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         store.longTerm.load()
         store.dataUsage.load()
-        saveTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+        saveTimer = Timer.scheduledTimer(withTimeInterval: 900, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.store.longTerm.save()
                 self?.store.dataUsage.save()
             }
         }
-        saveTimer?.tolerance = 30
+        saveTimer?.tolerance = 120
 
         sampler.onSnapshot = { [weak self] snapshot in
             guard let self else { return }
             self.store.apply(snapshot)
-            self.controllers.values.forEach { $0.refresh() }
+            if !self.displayAsleep { self.controllers.values.forEach { $0.refresh() } }
         }
+        observeDisplaySleep()
         sampler.setNetworkInterface(settings.networkInterface)
         sampler.setDiskSelection(settings.diskSelection)
         restartSampler()
@@ -71,7 +73,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func restartSampler() {
         appliedInterval = settings.updateInterval
-        sampler.start(interval: settings.updateInterval)
+        sampler.start(interval: displayAsleep ? 30 : settings.updateInterval)
+    }
+
+    /// With the display off nobody is looking, so only sample every 30 s to keep the history, energy and
+    /// data totals going. (Energy ignores gaps over a minute, so don't go slower than that.)
+    private func observeDisplaySleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        for (name, asleep) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.displayAsleep != asleep else { return }
+                    self.displayAsleep = asleep
+                    if asleep { self.controllers.values.forEach { $0.close() } }
+                    self.restartSampler()
+                }
+            }
+        }
     }
 
     private func settingsChanged() {
@@ -112,10 +130,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hosting.sizingOptions = [.minSize]
             window.setContentSize(NSSize(width: 760, height: 560))
             window.isReleasedWhenClosed = false
+            window.delegate = self
             window.center()
             settingsWindow = window
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Lets go of the settings window, which would otherwise stay in memory and keep updating unseen.
+    func windowWillClose(_ notification: Notification) {
+        let closing = settingsWindow
+        settingsWindow = nil
+        DispatchQueue.main.async { _ = closing }   // keep it alive until AppKit has finished closing it
     }
 }

@@ -3,7 +3,12 @@ import Foundation
 enum ProcessSort { case cpu, memory }
 
 final class ProcessMonitor {
-    func sample(limit: Int = 6) -> (cpu: [ProcessEntry], memory: [ProcessEntry]) {
+    private var cadence = Cadence()
+
+    /// Nil when the lists are recent enough to keep. Running `ps` over every process is expensive, so it
+    /// happens every 5 s at most (Activity Monitor's default).
+    func sample(limit: Int = 6) -> (cpu: [ProcessEntry], memory: [ProcessEntry])? {
+        guard cadence.isDue(every: 5) else { return nil }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/ps")
         process.arguments = ["-Aco", "pid=,pcpu=,rss=,comm="]

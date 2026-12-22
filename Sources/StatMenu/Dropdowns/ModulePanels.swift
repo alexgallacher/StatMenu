@@ -222,7 +222,7 @@ struct ModulePanel: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(v.name).font(Typo.body).foregroundStyle(Theme.ink).lineLimit(1)
                         Spacer()
-                        AnimatedValue(text: "\(Fmt.capacity(v.used)) of \(Fmt.capacity(v.total))", color: Theme.label, font: Typo.caption)
+                        ValueText(text: "\(Fmt.capacity(v.used)) of \(Fmt.capacity(v.total))", color: Theme.label, font: Typo.caption)
                     }
                     Meter(fraction: v.usage, hue: v.usage >= 0.95 ? Theme.critical : Module.disk.hue)
                 }
@@ -432,7 +432,7 @@ struct ClockRow: View {
             Meter(fraction: reading.fraction, hue: hue)
             let (now, top) = Fmt.clockPair(reading.isIdle ? nil : reading.mhz, reading.maxMHz)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                AnimatedValue(text: now)
+                ValueText(text: now)
                 Text("/ " + top).font(Typo.value).foregroundStyle(Theme.label)
             }
             .fixedSize()
@@ -457,7 +457,6 @@ struct CoreColumns: View {
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
-                .animation(.easeOut(duration: 0.35), value: load)
                 .hoverHistory(hover?(index, index < isEfficiency.count && isEfficiency[index]))
             }
         }
@@ -498,7 +497,7 @@ struct SwatchRow: View {
                 .frame(width: 8, height: 8)
             Text(label).font(Typo.body).foregroundStyle(Theme.text)
             Spacer()
-            AnimatedValue(text: value)
+            ValueText(text: value)
         }
     }
 }

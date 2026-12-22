@@ -5,7 +5,8 @@ import Foundation
 /// Only channels whose meaning is established get a line (`namedChannels`). Undocumented channels are
 /// not listed; their (small) share ends up in "Rest of system", which is the SMC total minus the lines above.
 enum PowerBreakdown {
-    /// Channel-name prefix → display name, in display order after CPU and GPU.
+    /// Channel-name prefix → display name, in display order after CPU and GPU. `freq.c` only passes on channels
+    /// with these prefixes; keep its `is_named_energy_channel` in step.
     private static let namedChannels: [(prefix: String, name: String)] = [
         ("ANE", "Neural Engine"),
         ("DRAM", "Memory"),
@@ -16,7 +17,7 @@ enum PowerBreakdown {
     ]
 
     static func make(channels: [String: Double], cpu: Double?, gpu: Double?, system: Double?) -> [PowerComponent] {
-        guard !channels.isEmpty else { return [] }
+        guard cpu != nil || gpu != nil else { return [] }
         var parts: [PowerComponent] = []
         if let cpu { parts.append(PowerComponent(name: "CPU", watts: cpu)) }
         if let gpu { parts.append(PowerComponent(name: "GPU", watts: gpu)) }

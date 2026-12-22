@@ -157,6 +157,13 @@ static double channel_joules(CFDictionaryRef ch) {
     return v;
 }
 
+/// Whether `PowerBreakdown.namedChannels` lists this channel. The rest (often hundreds) aren't shown.
+static int is_named_energy_channel(CFStringRef name) {
+    return CFStringHasPrefix(name, CFSTR("ANE")) || CFStringHasPrefix(name, CFSTR("DRAM")) ||
+           CFStringHasPrefix(name, CFSTR("DCS")) || CFStringHasPrefix(name, CFSTR("AMCC")) ||
+           CFStringHasPrefix(name, CFSTR("AVE")) || CFStringHasPrefix(name, CFSTR("ISP"));
+}
+
 int freq_sample(freq_reading *out, int max, double *cpu_joules, double *gpu_joules) {
     *cpu_joules = -1;
     *gpu_joules = -1;
@@ -180,7 +187,7 @@ int freq_sample(freq_reading *out, int max, double *cpu_joules, double *gpu_joul
         if (!group || !name) continue;
         if (!sub) sub = CFSTR("");
         if (CFEqual(group, CFSTR("Energy Model"))) {
-            if (g_energy_count < MAX_ENERGY) {
+            if (g_energy_count < MAX_ENERGY && is_named_energy_channel(name)) {
                 energy_reading *e = &g_energy[g_energy_count++];
                 CFStringGetCString(name, e->name, sizeof(e->name), kCFStringEncodingUTF8);
                 e->joules = channel_joules(ch);

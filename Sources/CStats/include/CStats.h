@@ -33,7 +33,7 @@ typedef struct {
 /// Also reports the CPU and GPU energy (joules) consumed since the previous call; -1 when unavailable.
 int freq_sample(freq_reading *out, int max, double *cpu_joules, double *gpu_joules);
 
-/// One "Energy Model" channel from the last `freq_sample` interval.
+/// One "Energy Model" channel shown in the power breakdown, from the last `freq_sample` interval.
 typedef struct {
     char name[32];
     double joules;

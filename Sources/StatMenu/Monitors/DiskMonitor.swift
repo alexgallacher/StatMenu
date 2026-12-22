@@ -6,24 +6,24 @@ final class DiskMonitor {
     private var lastWrite: UInt64?
     private var lastTime: TimeInterval = 0
     private var volumes: [VolumeInfo] = []
-    private var volumeRefreshCountdown = 0
+    private var volumeCadence = Cadence()
+    private var cadence = Cadence()
+    private var cached = DiskStats()
     private var previousPerDisk: [String: (read: UInt64, write: UInt64)] = [:]
     /// Name, location and BSD name never change for a given driver, so they're looked up once per driver
     /// (keyed by registry entry ID) rather than walking its parent and child every tick.
     private var diskInfo: [UInt64: DiskInfo] = [:]
     private struct DiskInfo { let bsd: String?; let name: String; let location: String; let isVirtual: Bool }
     /// Disk chosen in the Disks tab (BSD name); nil means every physical disk.
-    var selected: String? { didSet { if selected != oldValue { lastRead = nil; lastWrite = nil } } }
+    var selected: String? { didSet { if selected != oldValue { lastRead = nil; lastWrite = nil; cadence.reset() } } }
 
-    /// `detailed` (a dropdown is open) re-reads volume capacity every call instead of every 15th.
+    /// `detailed` (the Disks tab is open) reads transfer rates every call. Otherwise they're read every 10 s,
+    /// since the menu bar only shows capacity; rates are then averages over those 10 s. Volume capacity
+    /// involves a costly query for purgeable space, so it's re-read every 10 s at most.
     func sample(detailed: Bool = false) -> DiskStats {
+        guard cadence.isDue(every: detailed ? 0 : 10) else { return cached }
         var stats = DiskStats()
-
-        if detailed || volumeRefreshCountdown <= 0 {
-            volumes = Self.readVolumes()
-            volumeRefreshCountdown = 15
-        }
-        volumeRefreshCountdown -= 1
+        if volumeCadence.isDue(every: detailed ? 10 : 60) { volumes = Self.readVolumes() }
         stats.volumes = volumes
 
         let now = ProcessInfo.processInfo.systemUptime
@@ -60,6 +60,7 @@ final class DiskMonitor {
         lastTime = now
         stats.totalRead = read
         stats.totalWritten = write
+        cached = stats
         return stats
     }
 

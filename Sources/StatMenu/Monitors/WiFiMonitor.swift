@@ -6,22 +6,18 @@ import Foundation
 ///
 /// Every CoreWLAN getter is an XPC round-trip to the Wi-Fi daemon, and `security()` is especially costly
 /// (it looks up the last joined network). Nothing here is shown in the menu bar, so while every dropdown is
-/// closed only the link metrics are refreshed, every fifth call, to keep the hover history going.
+/// closed only the link metrics are refreshed, every 30 s, to keep the hover history going.
 final class WiFiMonitor {
     private let client = CWWiFiClient.shared()
     private var cached: WiFiInfo?
     private var cachedInterface: String?
-    private var countdown = 0
+    private var cadence = Cadence()
     /// Security and PHY mode only change on (re)association, which also changes the channel or SSID.
     private var detailsKey: (ssid: String?, channel: Int?)?
 
-    /// `detailed` (a dropdown is open) refreshes every call; otherwise every fifth call, link metrics only.
+    /// `detailed` (the Network tab is open) refreshes every call; otherwise every 30 s, link metrics only.
     func sample(primaryInterface: String?, detailed: Bool = false) -> WiFiInfo? {
-        guard detailed || countdown <= 0 || primaryInterface != cachedInterface else {
-            countdown -= 1
-            return cached
-        }
-        countdown = 4
+        guard primaryInterface != cachedInterface || cadence.isDue(every: detailed ? 0 : 30) else { return cached }
         cachedInterface = primaryInterface
         guard let iface = client.interface(), let name = iface.interfaceName, name == primaryInterface,
               iface.powerOn() else {
