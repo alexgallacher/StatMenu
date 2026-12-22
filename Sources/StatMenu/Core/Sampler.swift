@@ -17,9 +17,10 @@ final class Sampler {
     private let frequency = FrequencyMonitor()
     private let diskProcesses = DiskProcessMonitor()
     private let wifi = WiFiMonitor()
-    private var wantsProcesses = false
-    /// True while a dropdown is open: every value refreshes on every tick instead of on slower schedules.
-    private var detailed = false
+    /// The module whose tab is open, if any. Its values refresh on every tick; everything else that isn't in
+    /// the menu bar stays on slower schedules. (A set, so previews can ask for every module at once.)
+    private var visible: Set<Module> = []
+    private var lastTick: TimeInterval = 0
 
     func start(interval: TimeInterval) {
         queue.async { [self] in
@@ -42,25 +43,28 @@ final class Sampler {
         queue.async { [self] in network.selected = bsdName }
     }
 
-    /// Called when a dropdown opens or closes. `processes` also turns on the process lists.
-    func setDropdownOpen(_ open: Bool, processes: Bool = false) {
+    /// Called when a dropdown opens or changes tab, and with nil when it closes.
+    func setVisibleModule(_ module: Module?) {
         queue.async { [self] in
-            detailed = open
-            wantsProcesses = open && processes
-            if open { tick() }
+            visible = module.map { [$0] } ?? []
+            // Refresh straight away, unless a sample was only just taken: rates over a tiny gap are noise.
+            if module != nil, ProcessInfo.processInfo.systemUptime - lastTick > 0.3 { tick() }
         }
     }
 
     /// Synchronous sample; used for offscreen preview rendering.
-    func sampleNow(includeProcesses: Bool = true) -> Snapshot {
+    func sampleNow() -> Snapshot {
         queue.sync {
-            wantsProcesses = includeProcesses
-            return collect()
+            visible = Set(Module.allCases)
+            return autoreleasepool { collect() }
         }
     }
 
     private func tick() {
-        let snapshot = collect()
+        lastTick = ProcessInfo.processInfo.systemUptime
+        // Dispatch doesn't promise to drain autoreleased objects after each event, and the IOKit and CoreWLAN
+        // calls create plenty; without a pool here they pile up in memory between ticks.
+        let snapshot = autoreleasepool { collect() }
         DispatchQueue.main.async { [weak self] in self?.onSnapshot?(snapshot) }
     }
 
@@ -68,8 +72,8 @@ final class Sampler {
         var s = Snapshot()
         s.cpu = cpu.sample()
         s.gpu = gpu.sample()
-        s.sensors = sensors.sample(detailed: detailed)
-        let clocks = frequency.sample()
+        s.sensors = sensors.sample(visible: visible)
+        let clocks = frequency.sample(detailed: !visible.isDisjoint(with: [.cpu, .gpu, .battery]))
         s.cpu.clusters = clocks.clusters
         s.gpu.clock = clocks.gpu
         s.cpu.power = clocks.cpuPower
@@ -77,10 +81,10 @@ final class Sampler {
         s.sensors.powerBreakdown = PowerBreakdown.make(channels: clocks.channelPower, cpu: clocks.cpuPower,
                                                        gpu: clocks.gpuPower, system: s.sensors.systemPower)
         s.memory = memory.sample()
-        s.disk = disk.sample(detailed: detailed)
-        s.network = network.sample(detailed: detailed)
-        s.network.wifi = wifi.sample(primaryInterface: s.network.interface, detailed: detailed)
-        s.battery = battery.sample(detailed: detailed)
+        s.disk = disk.sample(detailed: visible.contains(.disk))
+        s.network = network.sample(detailed: visible.contains(.network))
+        s.network.wifi = wifi.sample(primaryInterface: s.network.interface, detailed: visible.contains(.network))
+        s.battery = battery.sample(detailed: visible.contains(.battery))
         // The fuel gauge refreshes slowly; use the SMC's live readings where they can be trusted.
         if s.battery.present, !s.battery.onAC, let live = s.sensors.batteryPower {
             s.battery.measuredPower = live
@@ -88,12 +92,11 @@ final class Sampler {
         if let live = s.sensors.batteryVoltage, let gauge = s.battery.voltage, abs(live - gauge) / gauge < 0.05 {
             s.battery.voltage = live   // only when it agrees with the gauge's own reading
         }
-        if wantsProcesses {
-            let top = processes.sample()
+        if !visible.isDisjoint(with: [.cpu, .memory]), let top = processes.sample() {
             s.topCPU = top.cpu
             s.topMemory = top.memory
-            s.topDisk = diskProcesses.sample()
         }
+        if visible.contains(.disk) { s.topDisk = diskProcesses.sample() }
         return s
     }
 }

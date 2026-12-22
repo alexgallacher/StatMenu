@@ -77,14 +77,15 @@ struct Row: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label).font(Typo.body).foregroundStyle(Theme.text).lineLimit(1)
             Spacer(minLength: 8)
-            AnimatedValue(text: value, color: valueColor)
+            ValueText(text: value, color: valueColor)
         }
         .hoverHistory(hover)
     }
 }
 
-/// A value that rolls its digits when it changes — used for every number in the dropdowns.
-struct AnimatedValue: View {
+/// Every small number in the dropdowns. Deliberately not animated: with dozens on screen, rolling each one
+/// kept SwiftUI drawing at the display's full frame rate after every update.
+struct ValueText: View {
     let text: String
     var color: Color = Theme.ink
     var font: Font = Typo.value
@@ -94,8 +95,6 @@ struct AnimatedValue: View {
             .font(font)
             .foregroundStyle(color)
             .lineLimit(1)
-            .contentTransition(.numericText())
-            .animation(.snappy(duration: 0.3), value: text)
     }
 }
 
@@ -115,7 +114,7 @@ struct StatStrip: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.label).font(Typo.caption).foregroundStyle(Theme.label)
-                    AnimatedValue(text: item.value)
+                    ValueText(text: item.value)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .hoverHistory(item.hover)
@@ -139,7 +138,6 @@ struct Meter: View {
             }
         }
         .frame(height: 3)
-        .animation(.easeOut(duration: 0.35), value: fraction)
     }
 }
 
@@ -157,7 +155,7 @@ struct MeterRow: View {
         HStack(spacing: 12) {
             Text(label).font(Typo.body).foregroundStyle(Theme.text).lineLimit(1).frame(width: labelWidth, alignment: .leading)
             Meter(fraction: fraction, hue: hue)
-            AnimatedValue(text: value).frame(width: valueWidth, alignment: .trailing)
+            ValueText(text: value).frame(width: valueWidth, alignment: .trailing)
         }
         .hoverHistory(hover)
     }
@@ -295,8 +293,6 @@ struct ChartCaption: View {
             Spacer()
             if let peak {
                 Text(peak).font(Typo.caption.monospacedDigit()).foregroundStyle(Theme.label)
-                    .contentTransition(.numericText())
-                    .animation(.snappy(duration: 0.3), value: peak)
             }
         }
     }
@@ -430,7 +426,6 @@ struct ProcessRows: View {
             ForEach(entries.prefix(5)) { entry in
                 Row(label: ProcessNames.name(for: entry), value: value(entry))
             }
-            .animation(.snappy(duration: 0.3), value: entries.prefix(5).map(\.pid))
         }
     }
 }

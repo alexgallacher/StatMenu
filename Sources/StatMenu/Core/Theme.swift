@@ -5,7 +5,8 @@ import SwiftUI
 /// Colour is reserved for data: each module owns one hue (`Module.hue`).
 enum Theme {
     static let canvas = dynamic(0xFAFAFA, 0x161616)
-    static let ink = dynamic(0x262626, 0xEDEDED)
+    static let nsInk = nsDynamic(0x262626, 0xEDEDED)
+    static let ink = Color(nsColor: nsInk)
     static let text = dynamic(0x666666, 0xA3A3A3)
     static let label = dynamic(0x737373, 0x8A8A8A)
     static let fill = dynamic(0xE5E5E5, 0x2A2A2A)
@@ -17,40 +18,74 @@ enum Theme {
     static let radius: CGFloat = 3
 
     static func dynamic(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+        Color(nsColor: nsDynamic(light, dark, lightAlpha: lightAlpha, darkAlpha: darkAlpha))
+    }
+
+    static func nsDynamic(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> NSColor {
+        NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             let hex = isDark ? dark : light
             return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                            blue: CGFloat(hex & 0xFF) / 255, alpha: isDark ? darkAlpha : lightAlpha)
-        })
-    }
-
-    /// Text colour for a value: neutral unless it needs attention.
-    static func heat(_ celsius: Double?) -> Color {
-        guard let c = celsius else { return ink }
-        if c >= 95 { return critical }
-        if c >= 80 { return warn }
-        return ink
-    }
-
-    static func level(_ fraction: Double) -> Color {
-        if fraction >= 0.95 { return critical }
-        if fraction >= 0.85 { return warn }
-        return ink
-    }
-
-    static func pressure(_ level: Int) -> Color {
-        switch level {
-        case 4...: critical
-        case 2...: warn
-        default: ink
         }
     }
+
+    /// Whether a value needs attention. Text is neutral unless it does.
+    enum Tone {
+        case normal, warn, critical
+
+        var color: Color {
+            switch self {
+            case .normal: Theme.ink
+            case .warn: Theme.warn
+            case .critical: Theme.critical
+            }
+        }
+
+        var nsColor: NSColor {
+            switch self {
+            case .normal: Theme.nsInk
+            case .warn: .systemOrange
+            case .critical: .systemRed
+            }
+        }
+    }
+
+    static func heatTone(_ celsius: Double?) -> Tone {
+        guard let c = celsius else { return .normal }
+        return c >= 95 ? .critical : (c >= 80 ? .warn : .normal)
+    }
+
+    static func levelTone(_ fraction: Double) -> Tone {
+        fraction >= 0.95 ? .critical : (fraction >= 0.85 ? .warn : .normal)
+    }
+
+    static func pressureTone(_ level: Int) -> Tone {
+        level >= 4 ? .critical : (level >= 2 ? .warn : .normal)
+    }
+
+    static func heat(_ celsius: Double?) -> Color { heatTone(celsius).color }
+    static func level(_ fraction: Double) -> Color { levelTone(fraction).color }
+    static func pressure(_ level: Int) -> Color { pressureTone(level).color }
 }
 
 enum Typo {
     static func inter(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .custom("Inter", size: size).weight(weight)
+    }
+
+    /// Inter for AppKit drawing (the menu bar), with fixed-width digits. `weight` is the font's own axis (100–900).
+    static func nsInter(_ size: CGFloat, weight: Int) -> NSFont {
+        let weightAxis = 0x77676874   // 'wght'
+        let descriptor = NSFontDescriptor(fontAttributes: [
+            .family: "Inter",
+            .variation: [weightAxis: weight],
+            .featureSettings: [[
+                NSFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType,
+                NSFontDescriptor.FeatureKey.selectorIdentifier: kMonospacedNumbersSelector,
+            ]],
+        ])
+        return NSFont(descriptor: descriptor, size: size) ?? .monospacedDigitSystemFont(ofSize: size, weight: .medium)
     }
 
     static let readout = inter(40, .regular).monospacedDigit()

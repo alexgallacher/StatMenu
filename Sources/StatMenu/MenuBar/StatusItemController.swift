@@ -9,7 +9,10 @@ private final class SizeReporter {
 /// Borderless panel that can take key status (for Esc) without activating the app.
 private final class DropdownPanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    override func cancelOperation(_ sender: Any?) { orderOut(sender) }
+    /// Esc. Must go through the controller's `close()`: only hiding the panel would leave its content updating
+    /// and the sampler reading at full detail.
+    var onCancel: (() -> Void)?
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
 
 @MainActor
@@ -17,16 +20,10 @@ final class StatusItemController: NSObject {
     let content: ItemContent
     private let statusItem: NSStatusItem
     private let store: SystemStore
-    /// Persistent renderers update incrementally; recreating them rebuilds the view graph every tick.
-    /// Each render hands them the new model: a renderer only notices store changes on a later run loop pass,
-    /// so reading its image straight after an update would return the previous frame.
-    private var lightRenderer: ImageRenderer<AnyView>?
-    private var darkRenderer: ImageRenderer<AnyView>?
-    /// What the current image shows; an unchanged model skips rendering entirely.
+    /// What the current image shows. An unchanged model keeps the image, because replacing it makes macOS
+    /// redraw every menu bar copy.
     private var lastModel: MenuBarItemView.Model?
-    /// Pixels of the current image. A changed model can still draw identical pixels (e.g. a sparkline
-    /// moving less than a pixel), and replacing the image makes macOS redraw every menu bar copy.
-    private var lastPixels: (light: Data, dark: Data)?
+    private var limiter = RedrawLimiter()
     private let panel: DropdownPanel
     private let dropdownView: NSHostingView<AnyView>
     private let sizeReporter = SizeReporter()
@@ -56,7 +53,8 @@ final class StatusItemController: NSObject {
         // The content is measured at its natural height and pinned to the top, so the panel can
         // follow it exactly and the tab strip never shifts when a shorter tab is selected.
         let reporter = sizeReporter
-        makeDropdown = { AnyView(DropdownView(content: content, store: store, settings: settings)
+        makeDropdown = { AnyView(DropdownView(content: content, store: store, settings: settings,
+                                             onSelect: { sampler.setVisibleModule($0) })
             .fixedSize(horizontal: false, vertical: true)
             .background(GeometryReader { geo in
                 Color.clear
@@ -88,43 +86,17 @@ final class StatusItemController: NSObject {
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
-    /// Renders the menu bar content to an image. A static image is far cheaper for macOS to mirror into
-    /// its menu bar copies than a live view. Light and dark renderings are chosen at draw time, because
-    /// each copy (one per display) can have a different menu bar appearance.
-    func refresh() {
+    /// Updates the menu bar image if what it shows has changed. A static image is far cheaper for macOS to
+    /// mirror into its menu bar copies than a live view, but each new one is still costly, so `limiter` spaces
+    /// them out. `force` shows a change straight away.
+    func refresh(force: Bool = false) {
         guard let button = statusItem.button else { return }
-        let scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        // Most ticks leave most items unchanged (same rounded readings); skip both renders and the
-        // menu bar's replicant redraw for those.
         let model = MenuBarItemView.model(content: content, store: store, settings: settings)
-        func view(_ scheme: ColorScheme) -> AnyView {
-            AnyView(MenuBarItemContent(model: model).environment(\.colorScheme, scheme))
-        }
-        if let light = lightRenderer, let dark = darkRenderer, light.scale == scale {
-            if model == lastModel { return }
-            light.content = view(.light)
-            dark.content = view(.dark)
-        } else {
-            lightRenderer = ImageRenderer(content: view(.light))
-            darkRenderer = ImageRenderer(content: view(.dark))
-            lightRenderer?.scale = scale
-            darkRenderer?.scale = scale
-            lastPixels = nil
-        }
-        guard let light = lightRenderer?.cgImage, let dark = darkRenderer?.cgImage else { return }
+        guard model != lastModel, limiter.shouldDraw(levels: model.levels, force: force) else { return }
         lastModel = model
-        if let lightPixels = light.dataProvider?.data as Data?, let darkPixels = dark.dataProvider?.data as Data? {
-            if let last = lastPixels, last.light == lightPixels, last.dark == darkPixels { return }
-            lastPixels = (lightPixels, darkPixels)
-        }
-        let size = NSSize(width: CGFloat(light.width) / scale, height: CGFloat(light.height) / scale)
-        let image = NSImage(size: size, flipped: false) { rect in
-            let isDark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            NSGraphicsContext.current?.cgContext.draw(isDark ? dark : light, in: rect)
-            return true
-        }
+        let image = MenuBarImage.make(model)
         button.image = image
-        if statusItem.length != size.width { statusItem.length = size.width }
+        if statusItem.length != image.size.width { statusItem.length = image.size.width }
     }
 
     // MARK: Panel
@@ -149,6 +121,7 @@ final class StatusItemController: NSObject {
         effect.addSubview(dropdownView)
         panel.contentView = effect
 
+        panel.onCancel = { [weak self] in self?.close() }
         sizeReporter.onChange = { [weak self] size in
             guard let self, size.height > 0 else { return }
             self.contentSize = size
@@ -165,8 +138,6 @@ final class StatusItemController: NSObject {
         onOpen?(self)
         dropdownView.rootView = makeDropdown()
         dropdownView.layoutSubtreeIfNeeded()
-        let modules: [Module] = if case .single(let m) = content { [m] } else { settings.enabledModules }
-        sampler.setDropdownOpen(true, processes: modules.contains { [.cpu, .memory, .disk].contains($0) })
 
         let buttonRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         let screen = buttonWindow.screen ?? NSScreen.main
@@ -196,7 +167,7 @@ final class StatusItemController: NSObject {
         dropdownView.rootView = AnyView(EmptyView())
         statusItem.button?.highlight(false)
         removeMonitors()
-        sampler.setDropdownOpen(false)
+        sampler.setVisibleModule(nil)
     }
 
     private var anchorX: CGFloat = 0

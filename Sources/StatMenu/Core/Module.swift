@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum Module: String, CaseIterable, Identifiable, Codable {
@@ -55,17 +56,20 @@ enum Module: String, CaseIterable, Identifiable, Codable {
 
 
     /// The one hue this module's data marks use everywhere (menu bar dot, trace, meters).
-    var hue: Color {
-        switch self {
-        case .cpu: Theme.dynamic(0x0F4BF1, 0x5B80FF)
-        case .gpu: Theme.dynamic(0x7C4DFF, 0xA38BFF)
-        case .memory: Theme.dynamic(0x0E9F6E, 0x34C38F)
-        case .disk: Theme.dynamic(0xD97706, 0xF5A524)
-        case .network: Theme.dynamic(0x0891B2, 0x22C3E6)
-        case .sensors: Theme.dynamic(0xE5484D, 0xFF6B6F)
-        case .battery: Theme.dynamic(0x16A34A, 0x4ADE80)
-        }
-    }
+    var hue: Color { Self.hues[self]! }
+    var nsHue: NSColor { Self.nsHues[self]! }
+
+    // Created once: views ask for these many times per update.
+    private static let hues = nsHues.mapValues { Color(nsColor: $0) }
+    private static let nsHues: [Module: NSColor] = [
+        .cpu: Theme.nsDynamic(0x0F4BF1, 0x5B80FF),
+        .gpu: Theme.nsDynamic(0x7C4DFF, 0xA38BFF),
+        .memory: Theme.nsDynamic(0x0E9F6E, 0x34C38F),
+        .disk: Theme.nsDynamic(0xD97706, 0xF5A524),
+        .network: Theme.nsDynamic(0x0891B2, 0x22C3E6),
+        .sensors: Theme.nsDynamic(0xE5484D, 0xFF6B6F),
+        .battery: Theme.nsDynamic(0x16A34A, 0x4ADE80),
+    ]
 
     var processSort: ProcessSort? {
         switch self {
