@@ -23,6 +23,7 @@ final class StatusItemController: NSObject {
     /// What the current image shows. An unchanged model keeps the image, because replacing it makes macOS
     /// redraw every menu bar copy.
     private var lastModel: MenuBarItemView.Model?
+    private var limiter = RedrawLimiter()
     private let panel: DropdownPanel
     private let dropdownView: NSHostingView<AnyView>
     private let sizeReporter = SizeReporter()
@@ -86,11 +87,12 @@ final class StatusItemController: NSObject {
     }
 
     /// Updates the menu bar image if what it shows has changed. A static image is far cheaper for macOS to
-    /// mirror into its menu bar copies than a live view.
-    func refresh() {
+    /// mirror into its menu bar copies than a live view, but each new one is still costly, so `limiter` spaces
+    /// them out. `force` shows a change straight away.
+    func refresh(force: Bool = false) {
         guard let button = statusItem.button else { return }
         let model = MenuBarItemView.model(content: content, store: store, settings: settings)
-        guard model != lastModel else { return }
+        guard model != lastModel, limiter.shouldDraw(levels: model.levels, force: force) else { return }
         lastModel = model
         let image = MenuBarImage.make(model)
         button.image = image

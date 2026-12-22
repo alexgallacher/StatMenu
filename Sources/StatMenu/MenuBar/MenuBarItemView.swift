@@ -21,7 +21,7 @@ struct MenuBarItemView: View {
 
     /// Everything the item draws, as plain values. `StatusItemController` compares it between ticks to skip
     /// redrawing an item whose content hasn't changed.
-    struct Model: Hashable {
+    struct Model: Equatable {
         struct Cell: Hashable {
             let module: Module
             let label: String
@@ -33,6 +33,12 @@ struct MenuBarItemView: View {
         }
         let cells: [Cell]
         let showLabels: Bool
+        /// The readings as numbers, for judging how big a change is: percentages, degrees, watts, and rates on a
+        /// log scale where 5 units is roughly a 1.5× change.
+        let levels: [Double]
+
+        /// Only what is drawn counts.
+        static func == (a: Model, b: Model) -> Bool { a.cells == b.cells && a.showLabels == b.showLabels }
     }
 
     static func model(content: ItemContent, store: SystemStore, settings: AppSettings) -> Model {
@@ -66,8 +72,21 @@ struct MenuBarItemView: View {
                                : store.sensors.systemPower.map { "\(Int($0.rounded()))W" } ?? "—")
             }
         }
-        return Model(cells: cells, showLabels: settings.showLabels)
+        func rateLevel(_ bytesPerSecond: Double) -> Double { (8 * log2(1 + max(0, bytesPerSecond) / 50_000)).rounded() }
+        let levels = modules.flatMap { module -> [Double] in
+            switch module {
+            case .cpu: [(store.cpu.total * 100).rounded()]
+            case .gpu: [(store.gpu.utilization * 100).rounded()]
+            case .memory: [(store.memory.usage * 100).rounded()]
+            case .disk: [((store.disk.root?.usage ?? 0) * 100).rounded()]
+            case .network: [rateLevel(store.network.downRate), rateLevel(store.network.upRate)]
+            case .sensors: [(store.sensors.cpu ?? 0).rounded()]
+            case .battery: [store.battery.present ? (store.battery.percent * 100).rounded() : (store.sensors.systemPower ?? 0).rounded()]
+            }
+        }
+        return Model(cells: cells, showLabels: settings.showLabels, levels: levels)
     }
+
     /// Clamps to 0...1 and rounds to a quarter point of height, so a trace that wouldn't visibly move
     /// compares equal and isn't redrawn.
     private static func trace(_ values: [Double]) -> [Double] {

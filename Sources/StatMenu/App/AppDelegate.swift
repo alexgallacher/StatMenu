@@ -97,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         sampler.setNetworkInterface(settings.networkInterface)
         sampler.setDiskSelection(settings.diskSelection)
         syncStatusItems()
-        controllers.values.forEach { $0.refresh() }
+        controllers.values.forEach { $0.refresh(force: true) }
     }
 
     /// Creates/removes status items to match settings. Separate items are created right-to-left so the

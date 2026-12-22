@@ -181,7 +181,7 @@ private struct GeneralPage: View {
                 }
             }
             SettingsCard(title: "Readings") {
-                SettingRow(title: "Refresh", detail: "How often readings update. Faster uses slightly more energy.") {
+                SettingRow(title: "Refresh", detail: "How often readings update in the dropdowns. The menu bar updates every 5 to 10 seconds to save energy.") {
                     ChoiceGroup(options: [("1s", 1.0), ("2s", 2.0), ("3s", 3.0), ("5s", 5.0)], selection: $settings.updateInterval)
                 }
                 CardDivider()
